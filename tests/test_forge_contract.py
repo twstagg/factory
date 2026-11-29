@@ -3,6 +3,7 @@ import unittest
 
 from contracts.forge import FakeForge, ForgeContract
 
+from forgetful_factory.forge.adapters.forgejo import ForgejoForge
 from forgetful_factory.forge.adapters.github import GitHubForge
 
 
@@ -30,3 +31,18 @@ class GitHubForgeContractTests(ForgeContract, unittest.TestCase):
 
     def change_request(self, reference, number):
         return f'https://github.com/{reference}/pull/{number}'
+
+
+class ForgejoForgeContractTests(ForgeContract, unittest.TestCase):
+    remotes = ('git@git.example.com:team/app.git', 'https://git.example.com/team/app',
+               'ssh://git@git.example.com/team/app.git')
+    reference = 'team/app'
+    invalid_remotes = ('git@github.com:team/app.git', 'https://gitlab.example.com/team/app',
+                       'https://git.example.com/team', 'https://git.example.com/team/app/x',
+                       'https://git.example.com/team/app?token=1', '')
+
+    def adapter(self):
+        return ForgejoForge('git.example.com')
+
+    def change_request(self, reference, number):
+        return f'https://git.example.com/{reference}/pulls/{number}'

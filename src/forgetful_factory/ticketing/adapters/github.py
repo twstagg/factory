@@ -37,6 +37,9 @@ class GitHubTicketing:
                 or reference.split('/')[-1] in ('.', '..')):
             raise FactoryError(f'Invalid GitHub work source {reference!r}.')
 
+    def tracks(self, source: TicketSource) -> bool:
+        return source.provider == 'github'
+
     def is_key(self, text: str) -> bool:
         if _KEY.fullmatch(text) is None:
             return False

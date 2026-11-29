@@ -70,7 +70,7 @@ class ForgetfulInstall:
         try:
             env = install_environment()
             python = run_owned(
-                ['uv', 'python', 'find', 'cpython@3.12', '--system', '--no-project',
+                ['uv', 'python', 'find', 'cpython@3.12', '--no-project',
                  '--no-config', '--no-python-downloads', '--offline', '--no-cache'],
                 self.workspace, env, timeout=10, term_grace=self.term_grace).strip()
             path = Path(python)
@@ -85,9 +85,11 @@ class ForgetfulInstall:
                 raise ValueError('Incompatible Python')
             return python
         except (FactoryError, OSError, ValueError) as error:
-            raise FactoryError('Forgetful CLI needs an already installed Python 3.12 (CPython). '
-                               'Make it discoverable on PATH as python3.12, then rerun init. '
-                               'No Python was downloaded; setup is incomplete.') from error
+            raise FactoryError(
+                'Forgetful CLI needs an already installed CPython 3.12 that uv can find. '
+                'Expose one on PATH or in uv managed installations, confirm with '
+                '`uv python find cpython@3.12`, then rerun init. '
+                'No Python was downloaded; setup is incomplete.') from error
 
     def install(self, name: str) -> None:
         if name != 'forgetful':

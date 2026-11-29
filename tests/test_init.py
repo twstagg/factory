@@ -479,14 +479,15 @@ foreman_agent_effort = "high"
         good = self.repo()
         missing_origin = self.repo('missing-origin')
         self.git(missing_origin, 'remote', 'remove', 'origin')
-        unsupported = self.repo('unsupported', 'git@gitlab.com:team/app.git')
         subdirectory = good / 'folder'
         subdirectory.mkdir()
         plain = self.workspace / 'plain'
         plain.mkdir()
         linked = self.workspace / 'linked'
         linked.symlink_to(good, target_is_directory=True)
-        for bad in (missing_origin, unsupported, subdirectory, plain, linked,
+        # An unknown forge host is not an invalid repository: it degrades to a
+        # reported plain-Git worktree and is covered by its own test.
+        for bad in (missing_origin, subdirectory, plain, linked,
                     self.workspace / 'does-not-exist'):
             with self.subTest(path=bad):
                 # Act
@@ -498,6 +499,7 @@ foreman_agent_effort = "high"
                 self.assertNotIn('Traceback', result.stderr)
                 self.assertEqual(json.loads(self.state.read_text()), {})
                 self.assertFalse((self.workspace / '.factory').exists())
+                shutil.rmtree(self.workspace / '.factory', ignore_errors=True)
 
     def test_label_creation_failure_reports_kept_partial_progress_and_retry_reuses(self):
         # Arrange
@@ -660,8 +662,8 @@ foreman_agent_effort = "high"
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(self.state.read_text())['created'], [['team/app', 'factory']])
 
-    def test_unsupported_origins_cannot_be_used_as_api_paths(self):
-        # Arrange
+    def test_unrecognised_remotes_degrade_to_plain_git_without_api_calls(self):
+        # Arrange: hostile or unknown addresses must never become API paths.
         repo = self.repo()
         remotes = ['git@github.com:../app.git', 'https://github.com/team/../app.git',
                    'https://enterprise.example.com/team/app.git',
@@ -672,11 +674,15 @@ foreman_agent_effort = "high"
                 self.git(repo, 'remote', 'set-url', 'origin', remote)
                 # Act
                 result = self.run_cli(repo, '--repo', '.', *INIT_SETTINGS)
-                # Assert
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn('Unsupported origin', result.stderr)
+                # Assert: no forge request; a success is a reported plain-Git source.
+                self.assertNotIn('Traceback', result.stderr)
                 self.assertEqual(json.loads(self.state.read_text()), {})
-                self.assertFalse((repo / '.factory').exists())
+                self.assertIn('FORGEJO_URL', result.stdout + result.stderr)
+                config = repo / '.factory/factory.toml'
+                if config.exists():
+                    saved = tomllib.loads(config.read_text())
+                    self.assertEqual(saved['repository'][0]['provider'], 'git')
+                shutil.rmtree(repo / '.factory', ignore_errors=True)
 
     def test_non_utf8_settings_are_rejected_before_label_creation(self):
         # Arrange

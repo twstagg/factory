@@ -127,7 +127,7 @@ class TicketingSelectionTests(unittest.TestCase):
     def test_unknown_provider_is_refused_clearly(self):
         with self.assertRaisesRegex(FactoryError,
                                     "Unsupported work-tracking provider 'linear'; "
-                                    'watch supports github only.'):
+                                    'this integration supports'):
             select_ticketing(self.config('github', 'linear'), 30)
 
     def test_repositories_are_checked_in_order_provider_then_source(self):

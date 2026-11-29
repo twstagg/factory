@@ -1,8 +1,9 @@
 # Forgetful Factory
 
-Forgetful Factory watches GitHub issues and coordinates coding agents across one or more
-repositories. It stores plans in [Forgetful](https://github.com/ScottRBK/forgetful) and runs agents
-through [Pi](https://pi.dev/) and [AgentShell](https://github.com/ScottRBK/agent-shell).
+Forgetful Factory watches GitHub or Forgejo tickets and coordinates coding agents across one or
+more repositories. It stores plans in
+[Forgetful](https://github.com/ScottRBK/forgetful) and runs agents through [Pi](https://pi.dev/)
+and [AgentShell](https://github.com/ScottRBK/agent-shell).
 
 ![Forgetful Factory sequence diagram](docs/assets/forgetful-factory-sequence.png)
 
@@ -24,8 +25,18 @@ agent instructions and completed-plan worktree mappings before using a newer bui
 
 ## Before running
 
-- Use Linux/WSL with Python 3.12+, uv 0.13.5+, Git and an authenticated GitHub CLI.
-  GitHub CLI must support `gh api --paginate --slurp`.
+- Use Linux/WSL with Python 3.12+, uv 0.13.5+ and Git.
+- GitHub work tracking defaults to the `gh` CLI, which must be authenticated and support
+  `gh api --paginate --slurp`. Its REST transport reads `GITHUB_TOKEN` and an optional
+  `GITHUB_API_URL`.
+- Forgejo needs `FORGEJO_URL`. Its REST transport reads `FORGEJO_TOKEN`; its CLI transport needs a
+  logged-in `fj`. Repositories whose Git origin is on that instance use Forgejo.
+- Choose each forge's transport in `[work_tracking]` in `.factory/factory.toml`. The defaults are
+  GitHub `cli` and Forgejo `api`; selected transports are printed at startup.
+- Agents deliver through `forgetful-factory forge`. Writes are dry runs until `writes = "apply"` is
+  saved and the caller passes `--apply`. The Forgejo CLI cannot reopen issues, read stable issue or
+  pull-request views, submit reviews, or merge with an expected head; use its API transport for
+  full delivery.
 - Foreman needs Pi and tmux. Persistent sessions require Linux 5.3+ process handles;
   Python builds without `os.pidfd_open` also require glibc 2.36+.
 - Set up your normal Pi login. Factory asks to share the whole Pi profile, including settings

@@ -1,3 +1,4 @@
+import os
 import sys
 from collections.abc import Callable
 from functools import partial
@@ -17,7 +18,7 @@ from forgetful_factory.configuration import load_configuration
 from forgetful_factory.factory.adapters.cleanup_receipts import FileCleanupReceipts
 from forgetful_factory.factory.adapters.toml_configuration import TomlConfigurationStore
 from forgetful_factory.factory.adapters.watch_status import ObservedTerminal, plain_watch_status
-from forgetful_factory.factory.model.configuration import FactoryConfiguration
+from forgetful_factory.factory.model.configuration import FactoryConfiguration, WorkTrackingSettings
 from forgetful_factory.factory.services.chat_relay import CHAT_INTERVAL
 from forgetful_factory.factory.services.cleanup_completed import CleanupCompleted
 from forgetful_factory.factory.services.initialise_factory import InitialiseFactory, missing_tools
@@ -25,7 +26,19 @@ from forgetful_factory.factory.services.scaffold_issue import ScaffoldIssue
 from forgetful_factory.factory.services.start_foreman import StartForeman
 from forgetful_factory.factory.services.watch_factory import WatchFactory
 from forgetful_factory.factory.services.watch_status import WatchStatus
+from forgetful_factory.forge.adapters.forgejo import ForgejoForge
+from forgetful_factory.forge.adapters.forgejo_delivery import (
+    ForgejoApiDelivery,
+    ForgejoCliDelivery,
+)
+from forgetful_factory.forge.adapters.git import PlainGitForge
 from forgetful_factory.forge.adapters.github import GitHubForge
+from forgetful_factory.forge.adapters.github_delivery import (
+    GitHubApiDelivery,
+    GitHubCliDelivery,
+)
+from forgetful_factory.forge.ports import CodeHostingService
+from forgetful_factory.forge.services.router import ForgeRouter
 from forgetful_factory.planning.adapters.forgetful.connection import role_environment
 from forgetful_factory.planning.adapters.forgetful.install import ForgetfulInstall
 from forgetful_factory.planning.adapters.forgetful.plan_store import ForgetfulPlanStore
@@ -34,8 +47,15 @@ from forgetful_factory.planning.model import ForgetfulConnection
 from forgetful_factory.runtime.adapters.tmux import TmuxHost, TmuxInstall
 from forgetful_factory.shared.env_file import DEFAULT_ENV_FILE
 from forgetful_factory.shared.errors import FactoryError
+from forgetful_factory.shared.http import FORGEJO_PAGE_LIMIT, HttpClient, base_url
+from forgetful_factory.ticketing.adapters.forgejo_api import ForgejoApiBackend
+from forgetful_factory.ticketing.adapters.forgejo_cli import ForgejoCliBackend
 from forgetful_factory.ticketing.adapters.github import GitHubTicketing
+from forgetful_factory.ticketing.adapters.github_api import GitHubApiBackend, github_api_client
 from forgetful_factory.ticketing.ports import Ticketing
+from forgetful_factory.ticketing.services.git import PlainGitTicketing
+from forgetful_factory.ticketing.services.router import TicketingRouter
+from forgetful_factory.ticketing.services.tracking import TrackingService
 from forgetful_factory.workspace.adapters.git.repositories import GitRepositories
 from forgetful_factory.workspace.adapters.git.worktrees import GitWorktrees
 
@@ -74,32 +94,134 @@ def build_team(workspace: Path, term_grace: float = 3) -> PiAgentTeam:
                            build_tools(workspace, connection, term_grace)))
 
 
-def build_initialiser(workspace: Path, deadlines: DeadlinePolicy = DeadlinePolicy()
-                      ) -> InitialiseFactory:
+def _forgejo_url() -> str:
+    return os.environ.get('FORGEJO_URL', '').strip()
+
+
+def _forgejo_client(deadlines: DeadlinePolicy, http_transport=None) -> HttpClient:
+    url = _forgejo_url()
+    if not url:
+        raise FactoryError('Forgejo sources are configured but FORGEJO_URL is not set; '
+                           'set it to the instance URL, then retry.')
+    return HttpClient('Forgejo', url, os.environ.get('FORGEJO_TOKEN'),
+                      url_env='FORGEJO_URL', token_env='FORGEJO_TOKEN', prefix='/api/v1',
+                      page_limit=FORGEJO_PAGE_LIMIT, transport=http_transport,
+                      timeout=deadlines.external_command)
+
+
+def _transports(choice: WorkTrackingSettings) -> dict[str, str]:
+    configured = dict(choice.transports)
+    configured.setdefault('github', 'cli')
+    configured.setdefault('forgejo', 'api')
+    return configured
+
+
+def build_forge(choice: WorkTrackingSettings = WorkTrackingSettings()) -> ForgeRouter:
+    forges = [GitHubForge()]
+    if _forgejo_url():
+        host = (base_url(_forgejo_url(), label='Forgejo',
+                         url_env='FORGEJO_URL').split('//', 1)[-1].split('/', 1)[0]
+                .split(':', 1)[0].casefold())
+        forges.append(ForgejoForge(host))
+    return ForgeRouter(tuple(forges), PlainGitForge())
+
+
+def _ticketing_adapter(provider: str, choice: WorkTrackingSettings,
+                       deadlines: DeadlinePolicy, http_transport, report) -> Ticketing:
+    transports = _transports(choice)
+    if provider == 'git':
+        return PlainGitTicketing()
+    if provider == 'forgejo':
+        if transports['forgejo'] == 'api':
+            return TrackingService(ForgejoApiBackend(
+                _forgejo_client(deadlines, http_transport), report))
+        if transports['forgejo'] == 'cli':
+            return TrackingService(ForgejoCliBackend(_forgejo_url(), deadlines.external_command))
+        raise FactoryError('work_tracking.forgejo must be "cli" or "api".')
+    if provider == 'github':
+        if transports['github'] == 'api':
+            return TrackingService(GitHubApiBackend(
+                github_api_client(deadlines, transport=http_transport)))
+        if transports['github'] == 'cli':
+            return TICKETING['github'](deadlines.external_command)
+        raise FactoryError('work_tracking.github must be "cli" or "api".')
+    if provider in TICKETING:
+        return TICKETING[provider](deadlines.external_command)
+    supported = ', '.join(sorted({*TICKETING, 'git', 'forgejo'}))
+    raise FactoryError(f'Unsupported work-tracking provider {provider!r}; '
+                       f'this integration supports {supported}.')
+
+
+def build_ticketing(config: FactoryConfiguration | None,
+                    choice: WorkTrackingSettings = WorkTrackingSettings(),
+                    deadlines: DeadlinePolicy = DeadlinePolicy(), *,
+                    http_transport=None, report=None) -> TicketingRouter:
+    providers = ({repository.work_source.provider for repository in config.repository}
+                 if config is not None else {'github'})
+    if config is None:
+        providers.add('git')
+        if _forgejo_url():
+            providers.add('forgejo')
+    elif any(repository.work_source.provider == 'git' for repository in config.repository):
+        providers.add('git')
+    adapters: dict[str, Ticketing] = {}
+    for provider in sorted(providers):
+        adapters[provider] = _ticketing_adapter(provider, choice, deadlines,
+                                                http_transport, report or _warn)
+    return TicketingRouter(adapters)
+
+
+def build_code_hosting(config: FactoryConfiguration,
+                       deadlines: DeadlinePolicy = DeadlinePolicy(), *,
+                       http_transport=None) -> dict[str, CodeHostingService]:
+    """One delivery service per forge a configured repository names."""
+    transports = _transports(config.work_tracking)
+    providers = {repository.work_source.provider for repository in config.repository}
+    services: dict[str, CodeHostingService] = {}
+    if 'github' in providers:
+        if transports['github'] == 'cli':
+            services['github'] = GitHubCliDelivery(deadlines.external_command)
+        elif transports['github'] == 'api':
+            services['github'] = GitHubApiDelivery(
+                github_api_client(deadlines, transport=http_transport))
+        else:
+            raise FactoryError('work_tracking.github must be "cli" or "api".')
+    if 'forgejo' in providers:
+        if transports['forgejo'] == 'api':
+            services['forgejo'] = ForgejoApiDelivery(_forgejo_client(deadlines, http_transport))
+        elif transports['forgejo'] == 'cli':
+            services['forgejo'] = ForgejoCliDelivery(_forgejo_url(), deadlines.external_command)
+        else:
+            raise FactoryError('work_tracking.forgejo must be "cli" or "api".')
+    return services
+
+def build_initialiser(workspace: Path, deadlines: DeadlinePolicy = DeadlinePolicy(), *,
+                      ticketing: Ticketing | None = None,
+                      forge=None) -> InitialiseFactory:
     term_grace = deadlines.owned_process_term_grace
-    return InitialiseFactory(GitHubTicketing(deadlines.external_command),
+    return InitialiseFactory(ticketing or build_ticketing(None, WorkTrackingSettings(), deadlines),
                              TomlConfigurationStore(workspace),
-                             GitRepositories(deadlines.external_command), GitHubForge(),
+                             GitRepositories(deadlines.external_command),
+                             forge or build_forge(),
                              build_team(workspace, term_grace),
                              ForgetfulSetup(workspace, term_grace),
                              partial(build_tools, workspace, term_grace=term_grace))
 
 
-def select_ticketing(config: FactoryConfiguration, command_timeout: float) -> Ticketing:
-    """Choose the ticketing adapter for the configured sources, and check every source."""
-    adapters = {}
-    # One repository at a time, provider then source, so the first fault is the one reported.
+def select_ticketing(config: FactoryConfiguration, command_timeout: float,
+                     choice: WorkTrackingSettings | None = None) -> Ticketing:
+    """Build one adapter per configured provider, validating sources in order."""
+    choice = choice or getattr(config, 'work_tracking', WorkTrackingSettings())
+    deadlines = DeadlinePolicy(external_command=command_timeout)
+    adapters: dict[str, Ticketing] = {}
     for repository in config.repository:
         provider = repository.work_source.provider
-        if provider not in TICKETING:
-            raise FactoryError(f'Unsupported work-tracking provider {provider!r}; '
-                               f'watch supports {", ".join(sorted(TICKETING))} only.')
         if provider not in adapters:
-            adapters[provider] = TICKETING[provider](command_timeout)
+            adapters[provider] = _ticketing_adapter(provider, choice, deadlines, None, _warn)
         adapters[provider].validate_source(repository.work_source)
-    if len(adapters) != 1:
-        raise FactoryError('All repositories must use the same work-tracking provider.')
-    return next(iter(adapters.values()))
+    if len(adapters) == 1:
+        return next(iter(adapters.values()))
+    return TicketingRouter(adapters)
 
 
 def _warn(message: str) -> None:
@@ -120,7 +242,8 @@ def build_watcher(python: str, config: FactoryConfiguration, workspace: Path,
                   terminal=None, deadlines: DeadlinePolicy = DeadlinePolicy(),
                   observation=None, warn: Callable[[str], None] = _warn,
                   chat_interval: float = CHAT_INTERVAL) -> WatchFactory:
-    ticketing = select_ticketing(config, deadlines.external_command)
+    ticketing = select_ticketing(config, deadlines.external_command, config.work_tracking)
+    forge = build_forge(config.work_tracking)
     if config.forgetful is None:
         raise FactoryError('Shared Forgetful settings are missing; run init in a fresh factory. '
                            'Migration of old testing factories is not supported.')
@@ -145,7 +268,7 @@ def build_watcher(python: str, config: FactoryConfiguration, workspace: Path,
                                  term_grace=deadlines.owned_process_term_grace)
     worktrees = GitWorktrees(deadlines.external_command)
     scaffold = ScaffoldIssue(planning, worktrees, workspace, config,
-                             GitRepositories(deadlines.external_command), GitHubForge(),
+                             GitRepositories(deadlines.external_command), forge,
                              ticketing)
     return WatchFactory(ticketing, terminal, scaffold,
                         CleanupCompleted(scaffold.records, scaffold.worktrees,

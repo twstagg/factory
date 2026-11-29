@@ -83,11 +83,12 @@ class WatchFactory:
 
     def _watch(self, config: FactoryConfiguration, interval: float, existing: bool,
                report: Callable[[str], None], report_error: Callable[[str], None]) -> None:
-        sources = tuple(dict.fromkeys(
+        all_sources = tuple(dict.fromkeys(
             TicketSource(repository.work_source.provider,
                        repository.work_source.reference.casefold())
             for repository in config.repository
         ))
+        sources = tuple(source for source in all_sources if self.tracking.tracks(source))
         state = _WatchState(
             seen={},
             baseline={},
@@ -99,6 +100,9 @@ class WatchFactory:
             pending_repositories={r.local_dir: r for r in config.repository},
         )
         alerts = WatcherAlerts(self.terminal, report_error)
+        for source in all_sources:
+            if not self.tracking.tracks(source):
+                report(f'No work tracker for {source.reference}; it is not polled.')
         stopped_by: BaseException | None = None
         try:
             check_watch_stop()

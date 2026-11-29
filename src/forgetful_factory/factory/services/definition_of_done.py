@@ -5,9 +5,19 @@ from forgetful_factory.factory.model.configuration import FactoryConfiguration
 from forgetful_factory.factory.ports import AgreementStore
 from forgetful_factory.shared.errors import FactoryError
 
+PRESETS = {
+    'after-merge': '1',
+    'after-merge-deployment': '2',
+    'after-merge-deployment-e2e': '3',
+    'discuss': '4',
+}
+
 
 def agree_definition_of_done(agreement: AgreementStore, config: FactoryConfiguration,
-                             ask: Callable[[str], str], say: Callable[[str], None]) -> bool:
+                             ask: Callable[[str], str], say: Callable[[str], None], *,
+                             choice: str | None = None,
+                             environment: str | None = None,
+                             workflow: str | None = None) -> bool:
     """Return True when setup needs a Foreman conversation instead of finalization."""
     path = agreement.location
     say('Automatic cleanup deletes completed-plan worktrees, including changed, untracked and\n'
@@ -23,13 +33,21 @@ def agree_definition_of_done(agreement: AgreementStore, config: FactoryConfigura
         '  2. After merge and deployment\n'
         '  3. After merge, deployment and deployed E2E\n'
         '  4. Discuss with Foreman')
-    answer = ask('Select Definition of Done number (no default): ').strip()
+    if choice is None:
+        answer = ask('Select Definition of Done number (no default): ').strip()
+    else:
+        answer = PRESETS[choice]
     if answer == '4':
         say('No agreement saved. Discuss requirements and prerequisites with Foreman, then\n'
             'confirm and save this Markdown file before finalizing setup or handing off work.')
         return True
     if answer not in ('1', '2', '3'):
         raise FactoryError('Select a Definition of Done starting point; there is no default.')
+    if choice is not None and answer in ('2', '3') and (not environment or not workflow):
+        raise FactoryError(
+            'A deployment Definition of Done needs --deployment-environment and '
+            '--deployment-workflow; nothing was saved. Supply both flags or choose '
+            '--definition-of-done after-merge.')
     repositories = '\n'.join(f'- {repo.work_source.reference}' for repo in config.repository)
     text = ('# Definition of Done\n\n'
             'This agreement covers these repositories in this Factory workspace:\n'
@@ -41,9 +59,10 @@ def agree_definition_of_done(agreement: AgreementStore, config: FactoryConfigura
     if answer == '1':
         text += 'Deployment and deployed E2E are not completion requirements.\n'
     else:
-        text += _deployment_agreement(answer, ask, say)
+        text += _deployment_agreement(answer, ask, say, environment, workflow)
     say(f'\nProposed agreement at {path}:\n{text}')
-    if ask('Save this Definition of Done agreement? [y/N]: ').strip().lower() != 'y':
+    if choice is None and ask('Save this Definition of Done agreement? [y/N]: '
+                              ).strip().lower() != 'y':
         raise FactoryError('Definition of Done not saved. Discuss requirements with Foreman; '
                            'setup is incomplete. Use init --finalize for saved setup.')
     agreement.write(text)
@@ -55,10 +74,13 @@ def agree_definition_of_done(agreement: AgreementStore, config: FactoryConfigura
 
 
 def _deployment_agreement(answer: str, ask: Callable[[str], str],
-                          say: Callable[[str], None]) -> str:
+                          say: Callable[[str], None],
+                          environment: str | None = None,
+                          workflow: str | None = None) -> str:
     """Ask for deployment prerequisites and draft their agreement section."""
-    environment = ask('Deployment environment name: ').strip()
-    workflow = ask('Post-merge deployment workflow name (per repository if needed): ').strip()
+    environment = environment or ask('Deployment environment name: ').strip()
+    workflow = workflow or ask(
+        'Post-merge deployment workflow name (per repository if needed): ').strip()
     if not environment or not workflow:
         raise FactoryError('Name the deployment environment and workflow, or discuss with '
                            'Foreman. No agreement was saved.')

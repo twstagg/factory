@@ -100,8 +100,10 @@ class InstallerOnboardingTests(InitFixture):
         calls = events(self.preflight_log)
         discovery = next(e for e in calls if e['args'][:2] == ['python', 'find'])
         for flag in ('--no-config', '--no-project', '--no-python-downloads', '--offline',
-                     '--no-cache', '--system'):
+                     '--no-cache'):
             self.assertIn(flag, discovery['args'])
+        # --system restricts uv to system locations and hides an interpreter on PATH.
+        self.assertNotIn('--system', discovery['args'])
         self.assertIn('cpython@3.12', discovery['args'])
         for call in calls:
             if call['name'] == 'uv':

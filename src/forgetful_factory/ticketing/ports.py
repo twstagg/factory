@@ -12,6 +12,9 @@ class Ticketing(Protocol):
     def validate_source(self, source: TicketSource) -> None:
         """Refuse a source reference this provider cannot use."""
 
+    def tracks(self, source: TicketSource) -> bool:
+        """Whether this provider carries work for the source."""
+
     def is_key(self, text: str) -> bool:
         """Whether text is a ticket key exactly as this provider writes it."""
 

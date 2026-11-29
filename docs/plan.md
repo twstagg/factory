@@ -92,6 +92,10 @@ DoD or prove that a model followed it. Existing factories are not automatically 
 
 ### Recent delivered changes
 
+- [Work-tracking transports](plans/work-tracking-transports.md) add Forgejo and GitHub ticket reads
+  over API and CLI, forge recognition with a plain-Git fallback, delivery through
+  `forgetful-factory forge` (dry-run by default), and scripted setup flags. Forgejo CLI cannot
+  review or merge with an expected head; use its API transport for full delivery.
 - Factory launcher: `FACTORY_COMMAND` is now one path,
   `.factory/runtime/foreman/forgetful-factory`, which Factory writes at each Foreman start. It
   runs the Factory that started the Foreman. The earlier value, `<python> -m forgetful_factory`,

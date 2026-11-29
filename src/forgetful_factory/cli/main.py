@@ -17,6 +17,8 @@ from forgetful_factory.agents.model import (
 )
 from forgetful_factory.cli.bootstrap import build_initialiser, build_watcher
 from forgetful_factory.cli.deadlines import DeadlinePolicy
+from forgetful_factory.cli.forge import add_parser as add_forge_parser
+from forgetful_factory.cli.forge import run_forge
 from forgetful_factory.cli.numbered_selection import parse_numbered_selection
 from forgetful_factory.cli.resource_update import update_resources
 from forgetful_factory.factory.adapters.markdown_agreement import MarkdownAgreement
@@ -100,7 +102,24 @@ def _parse_arguments() -> argparse.Namespace:
     init.add_argument('--forgetful-executable')
     init.add_argument('--forgetful-database', type=Path)
     init.add_argument('--forgetful-server')
-    init.add_argument('--forgetful-project', type=int, help='Existing Forgetful project ID')
+    project = init.add_mutually_exclusive_group()
+    project.add_argument('--forgetful-project', type=int,
+                         help='Existing Forgetful project ID')
+    project.add_argument('--create-forgetful-project', metavar='NAME',
+                         help='Create this Forgetful project without prompting')
+    init.add_argument('--list-models', action='store_true',
+                      help='List native model selectors for the selected profile and exit')
+    init.add_argument('--install-missing', action='store_true',
+                      help='Confirm every reviewed install recipe for missing tools; fail '
+                           'when a missing tool has no recipe')
+    init.add_argument('--definition-of-done',
+                      choices=('after-merge', 'after-merge-deployment',
+                               'after-merge-deployment-e2e', 'discuss'),
+                      help='Save this Definition of Done starting point without prompting')
+    init.add_argument('--deployment-environment',
+                      help='Deployment environment for a deployment Definition of Done')
+    init.add_argument('--deployment-workflow',
+                      help='Post-merge deployment workflow for a deployment Definition of Done')
     watch = commands.add_parser('watch', help='Watch issues and notify one new owned Pi session')
     watch.add_argument('--workspace', type=Path, default=Path.cwd())
     action = watch.add_mutually_exclusive_group()
@@ -133,6 +152,7 @@ def _parse_arguments() -> argparse.Namespace:
                         help='Back up edited bundled files, then replace them')
     update.add_argument('--no-install-role-runtime', action='store_true',
                         help='Do not install the locked AgentShell runtime when it is out of date')
+    add_forge_parser(commands)
     return parser.parse_args()
 
 
@@ -144,7 +164,7 @@ def _configure_new_factory(application: InitialiseFactory, workspace: Path,
         paths = select_repositories(application, workspace)
         for reference in application.inspect(paths).values():
             print(f'{reference.local_dir} -> {reference.remote}')
-        if input('Confirm these GitHub origins? [y/N]: ').strip().lower() != 'y':
+        if input('Confirm these work-tracking origins? [y/N]: ').strip().lower() != 'y':
             raise FactoryError('Initialization cancelled; no labels or config changed.')
     labels = args.label if args.label is not None else input(
         'Watched labels (comma-separated, or *): ').split(',')
@@ -204,11 +224,18 @@ def _connection(args: argparse.Namespace, workspace: Path,
 def _prepare_foreman(application, connection, args, *, prepared=False):
     if prepared:
         return
-    application.prepare_foreman(connection, _install_missing,
-                                lambda command, prompt: (
-                                    command == 'agentshell-runtime'
-                                    and args.install_role_runtime
-                                    or input(prompt).strip().lower() == 'y'))
+
+    def confirm(command: str, prompt: str) -> bool:
+        if args.install_missing:
+            return True
+        if command == 'agentshell-runtime' and args.install_role_runtime:
+            return True
+        return input(prompt).strip().lower() == 'y'
+
+    application.prepare_foreman(
+        connection,
+        lambda commands: _install_missing(commands, args.install_missing),
+        confirm)
 
 
 def _print_models(models: list[str]) -> None:
@@ -234,26 +261,44 @@ def _select_numbered(label: str, choices: list[str] | tuple[str, ...],
 
 def _select_model(application, connection, home: str, requested: str | None,
                   owner: str | None = None) -> str:
-    print(f'Native Pi login: in another terminal run PI_CODING_AGENT_DIR={shlex.quote(home)} pi, '
-          'then use /login. Listing and selection do not verify model access.')
-    while True:
-        models = application.team.list_models(connection)
-        if models:
-            break
-        print('No selectable models. Configure native Pi login/models in the chosen home.')
-        if input('After login, [r] recheck or [n] stop: ').strip().lower() != 'r':
-            raise FactoryError('Pi model setup is incomplete; rerun init after native Pi /login.')
-    _print_models(models)
+    models = application.team.list_models(connection)
+    if not models:
+        print(f'Native Pi login: in another terminal run '
+              f'PI_CODING_AGENT_DIR={shlex.quote(home)} pi, then use /login. '
+              'Listing and selection do not verify model access.')
+        while True:
+            print('No selectable models. Configure native Pi login/models in the chosen home.')
+            try:
+                answer = input('After login, [r] recheck or [n] stop: ')
+            except EOFError:
+                raise FactoryError(
+                    f'No native Pi models are available for {requested or "selection"}. '
+                    f'Configure PI_CODING_AGENT_DIR={home} and complete /login, then rerun '
+                    'init or use init --list-models.') from None
+            if answer.strip().lower() != 'r':
+                raise FactoryError('Pi model setup is incomplete; rerun init after native Pi '
+                                   '/login.')
+            models = application.team.list_models(connection)
+            if models:
+                break
     if owner is not None and owner not in models:
-        raise FactoryError('Feature-owner model is not selectable; choose an exact native Pi '
-                           'provider/model and rerun init.')
+        _print_models(models)
+        raise FactoryError(
+            f'Feature-owner model {owner!r} is not selectable in the native Pi catalog. Use '
+            'init --list-models with the same profile flags to list exact selectors, then '
+            'pass one with --feature-owner-model. Access remains unverified.')
     if requested is not None:
         if requested not in models:
-            raise FactoryError('Configured Foreman model is not selectable in the chosen Pi home. '
-                               'Choose an exact provider/model listed above; access unverified. '
-                               'Correct --foreman-model (or edit existing factory.toml) '
-                               'and rerun init.')
+            _print_models(models)
+            raise FactoryError(
+                f'Foreman model {requested!r} is not selectable in the native Pi catalog. '
+                'Use init --list-models with the same profile flags to list exact selectors, '
+                'then pass one with --foreman-model. Access remains unverified.')
         return requested
+    print(f'Native Pi login: in another terminal run '
+          f'PI_CODING_AGENT_DIR={shlex.quote(home)} pi, then use /login. '
+          'Listing and selection do not verify model access.')
+    _print_models(models)
     return _select_numbered('Foreman model', models, show_choices=False)
 
 
@@ -268,10 +313,15 @@ def _confirm_pi_home(home: str, args: argparse.Namespace) -> bool:
     return args.share_pi_profile or input('Use this Pi profile? [y/N]: ').strip().lower() == 'y'
 
 
-def _install_missing(commands: list[str]) -> None:
+def _install_missing(commands: list[str], consented: bool = False) -> None:
     print('Missing executables: ' + ', '.join(commands))
     print('No automatic installer for these executables is bundled. '
           'Existing installations will not be upgraded.')
+    if consented:
+        raise FactoryError(
+            'No reviewed automatic installer is bundled for: ' + ', '.join(commands) +
+            '. Install each from a reviewed source, then rerun init. No prompt was shown '
+            'because --install-missing was supplied; setup is incomplete.')
     answer = input('Install missing executables manually with a reviewed source now? [y/N]: ')
     if answer.strip().lower() != 'y':
         raise FactoryError('Installation declined; required executable missing. '
@@ -407,7 +457,14 @@ def _listed_project_id(answer: str, projects: list[dict]) -> int:
 
 
 def _select_project(application: InitialiseFactory, connection: ForgetfulConnection,
-                    workspace: Path) -> int:
+                    workspace: Path, create_name: str | None = None) -> int:
+    if create_name is not None:
+        name = create_name.strip()
+        if not name or len(name) > 500:
+            raise FactoryError('Project name must contain 1 to 500 characters.')
+        project_id = application.planning.create_project(connection, name)
+        print(f'Created Forgetful project {project_id}: {_safe_diagnostic(name)}')
+        return project_id
     projects = application.planning.projects(connection)
     if projects:
         for project in projects:
@@ -711,7 +768,11 @@ def _finish_existing_setup(application: InitialiseFactory, config: FactoryConfig
     application.team.selected_launch(config.foreman_agent_file, config.forgetful)
     for message in application.initialise(config, before_writes=lambda: None, save=False):
         print(message)
-    if agree_definition_of_done(MarkdownAgreement(workspace), config, input, print):
+    if agree_definition_of_done(
+            MarkdownAgreement(workspace), config, input, print,
+            choice=args.definition_of_done,
+            environment=args.deployment_environment,
+            workflow=args.deployment_workflow):
         state = read_state(workspace)
         if state and state.get('foreman') != 'stopped':
             raise FactoryError('Use init --attach to discuss with the existing Foreman. '
@@ -751,7 +812,8 @@ def _validate_initial_model(application: InitialiseFactory, args: argparse.Names
         _select_model(application, state.connection, home, choices.foreman_agent_model,
                       choices.feature_owner_agent_model)
     if state.connection.project_id is None:
-        project_id = _select_project(application, state.connection, workspace)
+        project_id = _select_project(application, state.connection, workspace,
+                                     args.create_forgetful_project)
         state.connection = replace(state.connection, project_id=project_id)
         state.config = replace(state.config, forgetful=state.connection)
     if state.config.execution_enabled:
@@ -799,8 +861,11 @@ def _start_initial_setup(application: InitialiseFactory, args: argparse.Namespac
     if args.assisted:
         return _launch_setup_foreman(
             application, state.config, workspace, args, deadlines)
-    if agree_definition_of_done(MarkdownAgreement(workspace), state.config, input,
-                                print):
+    if agree_definition_of_done(
+            MarkdownAgreement(workspace), state.config, input, print,
+            choice=args.definition_of_done,
+            environment=args.deployment_environment,
+            workflow=args.deployment_workflow):
         return _launch_setup_foreman(application, state.config, workspace, args, deadlines)
     _complete_setup(application, state.config, workspace, login=args.login, initial=True)
     print('\nFactory setup complete.')
@@ -812,6 +877,19 @@ def _initialise_locked(args: argparse.Namespace, workspace: Path,
     from forgetful_factory.agents.adapters.agentshell.owner_client import read_state
 
     application = build_initialiser(workspace, deadlines)
+    if args.list_models:
+        saved = application.storage.load()
+        connection = saved.forgetful if saved is not None else _connection(args, workspace, None)
+        application.team.choose_pi_home(
+            args.pi_agent_dir, lambda value: _confirm_pi_home(value, args))
+        application.team.save_pi_choice()
+        models = application.team.list_models(connection)
+        _print_models(models)
+        if not models:
+            raise FactoryError('No native Pi models were listed for the selected profile. '
+                               'Complete native Pi /login in that home, then rerun '
+                               'init --list-models.')
+        return 0
     if application.storage.load() is not None and not args.finalize:
         print('Factory already initialized. Edit factory.toml and agent.json directly; '
               'reload or restart affected agents. Use init --finalize for incomplete first setup.')
@@ -860,6 +938,8 @@ def main(deadlines: DeadlinePolicy = DeadlinePolicy()) -> int:
             return _foreman(args, workspace, deadlines)
         if args.command == 'update':
             return update_resources(args, workspace, deadlines)
+        if args.command == 'forge':
+            return run_forge(args, workspace, deadlines)
         return _initialise(args, workspace, deadlines)
     except EOFError:
         message = ('For noninteractive watch provide --existing or --new-only.'

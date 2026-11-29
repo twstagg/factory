@@ -1101,12 +1101,14 @@ against the source before it was accepted. All were accepted:
 
 ## Out of scope (follow-up work)
 
-- **New adapters:** GitLab, Linear, Slack and others come after this plan.
+- **New adapters:** Forgejo ticketing and forge adapters over API and CLI are now delivered;
+  GitLab, Linear, Slack and others remain follow-up work.
 - **Multi-repo ticket sources:** a Linear team or ADO project can cover many repositories. How a
   ticket maps to a repository needs its own design. This plan keeps one ticket source per
   repository entry.
-- **Agent-side forge tooling:** role skills name `gh` directly. A GitLab forge needs
-  forge-specific skill text. That needs its own design.
+- **Agent-side forge tooling:** role skills now call `forgetful-factory forge` for delivery.
+  GitHub and Forgejo are covered over API and CLI; the Forgejo CLI cannot review or merge with an
+  expected head. A further forge still needs its own delivery adapter and capability decisions.
 - **Other hosts and isolation:** herdr interactive sessions, Docker and bubblewrap need AgentShell
   work first.
 - **Typed plans and tasks** in `planning`: wait until a second plan store or a real need.

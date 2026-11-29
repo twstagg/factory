@@ -30,12 +30,16 @@ behavioural differences before recommending reuse. Preserve architectural bounda
 unrelated code together or introduce a general abstraction just to remove similar-looking lines.
 Keep proposed changes relevant to the PR and agreed requirements; do not demand unrelated cleanup.
 
-Post findings on GitHub through native gh, using the repository's review conventions. Pin the
-reviewed SHA: write a JSON file with commit_id, event and body in a temporary directory outside the
-assigned worktree, then call `gh api --method POST repos/OWNER/REPO/pulls/PR/reviews --input
-/absolute/temporary-directory/review.json`. Use COMMENT, APPROVE or REQUEST_CHANGES as appropriate.
-Verify returned commit_id, review URL and current PR head. `gh pr review` has no commit-selection
-flag and can attach to a changed head. Use COMMENT when the shared account cannot formally approve;
+Post findings through the factory command, using the repository's review conventions. Pin the
+reviewed SHA: write the review body in a temporary directory outside the assigned worktree, then
+call `$FACTORY_COMMAND forge --workspace "$FACTORY_WORKSPACE" --repo OWNER/REPO pr review PR
+--commit <full reviewed SHA> --event COMMENT|APPROVE|REQUEST_CHANGES --body-file
+/absolute/temporary-directory/review.md --apply`. The command requires the full SHA and refuses a
+review without it. Without `--apply`, or when `work_tracking.writes = "dry-run"`, it only prints
+the planned request. Verify returned commit_id, review URL and current PR head with `pr view`. A
+transport that cannot submit a pinned review says so and names the remedy; report it instead of
+posting a review that can attach to a changed head. Use COMMENT when the shared account cannot
+formally approve; Use COMMENT when the shared account cannot formally approve;
 retain required external approvals. Independent review means a separate reviewer agent; it does not
 manufacture another GitHub identity. Identify concrete files/lines, consequences and useful fixes;
 distinguish blockers and advice using your judgment and repository rules. Check your posted review

@@ -9,6 +9,34 @@ from forgetful_factory.ticketing.model import TicketSource
 
 
 @dataclass(frozen=True)
+class WorkTrackingSettings:
+    """Transport per forge and the delivery write mode; provider names stay in composition."""
+
+    transports: tuple[tuple[str, str], ...] = ()
+    writes: str = 'dry-run'
+
+    def validate(self) -> None:
+        for provider, transport in self.transports:
+            nonblank(provider, 'work_tracking provider')
+            if transport not in ('cli', 'api'):
+                raise FactoryError(f'work_tracking.{provider} must be "cli" or "api".')
+        if self.writes not in ('dry-run', 'apply'):
+            raise FactoryError('work_tracking.writes must be "dry-run" or "apply".')
+
+
+def work_tracking_from_mapping(data: object) -> WorkTrackingSettings:
+    if data is None:
+        return WorkTrackingSettings()
+    if not isinstance(data, dict) or 'writes' in data and not isinstance(data['writes'], str):
+        raise FactoryError('work_tracking must be a table of provider transports and writes.')
+    writes = data.get('writes', 'dry-run')
+    transports = tuple(sorted((key, value) for key, value in data.items() if key != 'writes'))
+    choice = WorkTrackingSettings(transports, writes)
+    choice.validate()
+    return choice
+
+
+@dataclass(frozen=True)
 class FactoryConfiguration:
     watcher_label: tuple[str, ...]
     foreman_agent_file: str
@@ -18,6 +46,7 @@ class FactoryConfiguration:
     # The factory's secrets file; None means the default file. Loading makes it absolute.
     env_file: str | None = None
     discord: DiscordSettings | None = None
+    work_tracking: WorkTrackingSettings = WorkTrackingSettings()
 
 
 def validate(configuration: FactoryConfiguration) -> None:
@@ -28,6 +57,7 @@ def validate(configuration: FactoryConfiguration) -> None:
         configuration.forgetful.validate()
     if configuration.env_file is not None:
         nonblank(configuration.env_file, 'env_file')
+    configuration.work_tracking.validate()
     if not configuration.watcher_label:
         raise FactoryError('watcher_label must contain at least one nonblank string.')
     for label in configuration.watcher_label:
@@ -53,7 +83,7 @@ def from_mapping(data: dict) -> FactoryConfiguration:
                            'Replace each [repositories."path"] header with [[repository]] '
                            'in .factory/factory.toml, keeping its fields, then rerun init.')
     allowed = {'watcher_label', 'foreman_agent_file', 'execution_enabled',
-               'repository', 'forgetful', 'env_file', 'discord'}
+               'repository', 'forgetful', 'env_file', 'discord', 'work_tracking'}
     if set(data) - allowed:
         raise FactoryError('Unknown Factory settings. Agent choices belong in agent.json, '
                            'not factory.toml; existing files were preserved.')
@@ -76,6 +106,7 @@ def from_mapping(data: dict) -> FactoryConfiguration:
         connection_from_mapping(data.get('forgetful')), data.get('execution_enabled', False),
         data.get('env_file'),
         discord_from_mapping(data['discord']) if 'discord' in data else None,
+        work_tracking_from_mapping(data.get('work_tracking')),
     )
     validate(configuration)
     return configuration

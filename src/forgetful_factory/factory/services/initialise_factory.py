@@ -123,7 +123,8 @@ class InitialiseFactory:
         references = self.inspect(paths)
         return FactoryConfiguration(unique_labels(labels), agent_file, tuple(references.values()))
 
-    def _preflight(self, config: FactoryConfiguration) -> dict[TicketSource, tuple[Label, ...]]:
+    def _preflight(self, config: FactoryConfiguration
+                   ) -> tuple[dict[TicketSource, tuple[Label, ...]], list[str]]:
         validate(config)
         for repository in config.repository:
             remote = self.repositories.origin(Path(repository.local_dir))
@@ -152,9 +153,20 @@ class InitialiseFactory:
         sources = dict.fromkeys(
             repository.work_source for repository in config.repository
         )
+        remotes = {repository.work_source: repository.remote
+                   for repository in config.repository}
+        notices = []
+        labels_by_source = {}
         for source in sources:
+            if not self.tracking.tracks(source):
+                reason = self.forge.explain(remotes.get(source, ''))
+                detail = f' ({reason})' if reason else ''
+                notices.append(f'No work tracker for {source.reference}{detail}; '
+                               'no labels are ensured.')
+                continue
             self.tracking.check_access(source)
-        return {source: self.tracking.list_labels(source) for source in sources}
+            labels_by_source[source] = self.tracking.list_labels(source)
+        return labels_by_source, notices
 
     def _ensure_label(self, source: TicketSource, name: str, existing: set[str]) -> str:
         if name == '*':
@@ -168,9 +180,9 @@ class InitialiseFactory:
     def initialise(self, config: FactoryConfiguration, *,
                    before_writes: Callable[[], FactoryConfiguration | None],
                    save: bool = True) -> list[str]:
-        labels_by_source = self._preflight(config)
+        labels_by_source, notices = self._preflight(config)
         config = before_writes() or config
-        messages = []
+        messages = list(notices)
         operation = ''
         try:
             for source, labels in labels_by_source.items():

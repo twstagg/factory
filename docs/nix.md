@@ -49,7 +49,7 @@ nix flake check
 - `import-contracts` - the three import-linter contracts (hexagonal boundaries)
 - `wheel-record` - builds the wheel offline and validates its RECORD against the
   packaging spec
-- `tests` - the **entire** unittest suite: 863 tests, no module or test excluded
+- `tests` - the **entire** unittest suite: 935 tests, no module or test excluded
 
 `wheel-record` sets `UV_PYTHON_DOWNLOADS=never` and an explicit `UV_PYTHON`;
 without them `uv build` probes FHS paths (`/bin/sh`, `/usr/bin/env`) that the Nix
@@ -62,7 +62,7 @@ a real `npm`. The dev shell provides it for the same reason.
 
 ### Green in the sandbox, and what it took
 
-`nix flake check` passes: 863 tests, 0 failures, 0 errors, 14 skips, exit 0. The
+`nix flake check` passes: 935 tests, 0 failures, 0 errors, 14 skips, exit 0. The
 skips are the opt-in native-Pi probes and the reviewed-distro os-release guards,
 all of which skip on any host without those prerequisites.
 
@@ -120,7 +120,7 @@ Probe progression (same harness, sandbox, `git` + `gh`, tmux from probe 6 on):
 
 Per-module `Ran N tests` sums to **550**, matching upstream exactly.
 
-Latest full `nix flake check`: **863 tests, 0 failures, 0 errors, 14 skips**.
+Latest full `nix flake check`: **935 tests, 0 failures, 0 errors, 14 skips**.
 The skips are the opt-in native-Pi probes and the os-release guards, which skip
 on any host without a readable `/etc/os-release`.
 
@@ -310,5 +310,5 @@ Harness: Nix sandbox, `doCheck = true`, `HOME=$TMPDIR`,
 | `test_worker_watch_permissions` | pass | 2 | 0 |
 
 Totals: **550 tests**, 2 failing at probe time. Neither was caused by Nix; both
-are fixed now, and the current suite runs 863 tests with no failures. See the
+are fixed now, and the current suite runs 935 tests with no failures. See the
 sandbox-green note for what each one was.

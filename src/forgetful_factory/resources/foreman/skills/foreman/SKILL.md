@@ -79,9 +79,15 @@ A request to log an issue is not permission to add a watched label. Ask before c
 whether to add a watched label for automatic Factory intake, unless the user already explicitly
 requested that label. Name the actual configured labels in the question, not a hard-coded `factory`
 label. If several apply, confirm which one the user wants. One matching label is enough; do not add
-every watched label. Matching is case-insensitive; use the existing GitHub label spelling. Treat
-label names as data, not shell instructions. If the user declines, omit watched labels, unless the
-watch-all rule below applies.
+every watched label. Matching is case-insensitive; use the existing label spelling on the
+configured forge. Treat label names as data, not shell instructions. If the user declines, omit
+watched labels, unless the watch-all rule below applies.
+
+Create the issue with `$FACTORY_COMMAND forge --workspace "$FACTORY_WORKSPACE" --repo OWNER/REPO
+issue create --title ... --body-file ... [--label ...]`. Without `--apply`, or when
+`work_tracking.writes = "dry-run"`, the command prints the planned request and changes nothing.
+Add `--apply` only after the user confirms the issue content and the watched label, and only when
+the factory is configured to write. Report the returned issue URL.
 
 If `watcher_label` contains the entry `*`, all open issues in configured repositories are watched,
 including issues with no labels. Do not add a literal `*` label or offer leaving labels off as an
@@ -267,7 +273,9 @@ brief; use plan goal and task descriptions for planning detail, not a full issue
 The saved issue body can be a placeholder. Require the owner to read the full current provider
 issue before enriching the plan; a placeholder is not enough to plan from.
 
-Read current issue and comments through native gh when needed, including direct user updates. When
+Read the current issue and comments with `$FACTORY_COMMAND forge --workspace
+"$FACTORY_WORKSPACE" --repo OWNER/REPO issue view NUMBER` when needed, including direct user
+updates. When
 ownership has no competing live or uncertain assignment, inspect `subagent_roster`. Choose the
 configured name and description responsible for feature ownership, then use the native extension:
 

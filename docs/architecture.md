@@ -6,7 +6,8 @@ Implementation decisions and their rationale live in the [ADRs below](#decision-
 
 ## System overview
 
-Factory coordinates GitHub issues, Forgetful plans/tasks and a configurable agent team. Its core
+Factory coordinates GitHub or Forgejo tickets, Forgetful plans/tasks and a configurable
+agent team. Its core
 workflow is implemented; [current status](plan.md#current-status) records verified revisions,
 installation evidence and remaining validation work.
 
@@ -47,14 +48,15 @@ recorded in the [memory ADR](adrs/foreman-memory.md). Historical test counts, re
 belong to their work records; they are not current architecture guarantees.
 
 The factory uses hexagonal architecture: workflows depend on contracts, while adapters implement
-those contracts for external systems. GitHub is the current provider, not the domain model.
+those contracts for external systems. GitHub and Forgejo are providers, each over an API or CLI
+transport; none of that is the domain model.
 
 | Area | Responsibility |
 | --- | --- |
 | `cli/` | Parse commands, gather input, display results, compose adapters, hold deadlines. |
 | `factory/` | The factory's own work: setup, scaffolding, watching and cleanup through ports. |
-| `ticketing/` | Tickets and the `Ticketing` port, with the GitHub Issues adapter. |
-| `forge/` | Repositories and change requests: the `Forge` port, with the GitHub adapter. |
+| `ticketing/` | Tickets and the `Ticketing` port, with GitHub and Forgejo adapters. |
+| `forge/` | Repositories, change requests and delivery: `Forge` and `CodeHostingService`. |
 | `planning/` | Plans and tasks: `PlanStore` and `PlanningSetup`, with the Forgetful adapters. |
 | `workspace/` | Local checkouts and worktrees: `LocalRepositories`, `Worktrees` and Git adapters. |
 | `agents/` | The agent team: `AgentTeam`, `ForemanTerminal`, AgentShell and Pi adapters. |
@@ -95,7 +97,17 @@ classDiagram
     ForgetfulPlanStore ..|> PlanStore
     GitWorktrees ..|> Worktrees
     GitHubTicketing ..|> Ticketing
+    TrackingService ..|> Ticketing
+    TicketingRouter ..|> Ticketing
+    PlainGitTicketing ..|> Ticketing
+    TrackingService --> TrackerBackend
     GitHubForge ..|> Forge
+    ForgejoForge ..|> Forge
+    ForgeRouter ..|> Forge
+    GitHubCliDelivery ..|> CodeHostingService
+    GitHubApiDelivery ..|> CodeHostingService
+    ForgejoApiDelivery ..|> CodeHostingService
+    ForgejoCliDelivery ..|> CodeHostingService
     TomlConfigurationStore ..|> ConfigurationStore
     GitRepositories ..|> LocalRepositories
     AgentShellTerminal ..|> ForemanTerminal
@@ -107,6 +119,8 @@ classDiagram
     PiAgentTeam ..|> AgentTeam
     ForgetfulSetup ..|> PlanningSetup
     <<interface>> Ticketing
+    <<interface>> CodeHostingService
+    <<interface>> TrackerBackend
     <<interface>> ConfigurationStore
     <<interface>> LocalRepositories
     <<interface>> Forge
@@ -118,7 +132,12 @@ classDiagram
 ```
 
 `BorrowedForemanTerminal` communicates with the owner process through a private inherited channel;
-it does not import or call the owner's class directly.
+it does not import or call the owner's class directly. `TicketingRouter` and `ForgeRouter` dispatch
+by provider and recognised host; `TrackingService` implements the `Ticketing` port once over a
+`TrackerBackend` for the API and Forgejo transports. `CodeHostingService` is delivery: agent writes
+go through `forgetful-factory forge`, which prints JSON and is a dry run unless
+`work_tracking.writes = "apply"` and the caller passes `--apply`. A transport that cannot express an
+operation raises a capability error naming the API transport; it never falls back.
 
 Solid arrows show workflow dependencies. Dashed arrows show source-verified structural matches to
 Python protocols, not declared class inheritance. The diagram is a selective summary, not the full
@@ -362,9 +381,12 @@ Paths below are relative to `src/forgetful_factory/`:
   Public numbered parser: `cli/numbered_selection.py`, line 6; finalization: line 702 in main.
   Adapter wiring: `cli/bootstrap.py`, lines 77 and 119; ticketing registry and source checks:
   lines 43 and 88; GitHub CLI preflight: line 127; selected root launch: line 156.
-  Tickets and port: `ticketing/model.py`, line 22; `ticketing/ports.py`, line 6. GitHub Issues:
-  `ticketing/adapters/github.py`, lines 17, 21, 92 and 111. Forge port: `forge/ports.py`, line 6;
-  GitHub remotes and pull request URLs: `forge/adapters/github.py`, lines 8 and 19.
+  Tickets and port: `ticketing/model.py`; `ticketing/ports.py`. GitHub CLI, GitHub REST, Forgejo
+  REST and Forgejo CLI adapters: `ticketing/adapters/`; shared filtering and revision:
+  `ticketing/services/tracking.py`; plain Git: `ticketing/services/git.py`; provider dispatch:
+  `ticketing/services/router.py`. Forge port and delivery contract: `forge/ports.py`; GitHub,
+  Forgejo and plain-Git recognition: `forge/adapters/` and `forge/services/router.py`; delivery
+  adapters: `forge/adapters/*_delivery.py`; the agent command: `cli/forge.py`.
   Deadline policies: `cli/deadlines.py`, line 9; AgentShell deadlines: `agents/model.py`, line 139.
 - Workflows: `factory/services/initialise_factory.py`, line 37; `factory/services/watch_factory.py`,
   line 61; private run state: line 39; `factory/services/scaffold_issue.py`, line 38.

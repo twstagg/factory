@@ -14,14 +14,20 @@ must exercise real behavior; substitute external systems only at approved bounda
 regression cases that would have caught the bug. Apply selected architecture/coding standards.
 Coordinate shared worktree edits and Git operations with the owner; preserve others' changes.
 
-Run the repository's required local checks, then commit and push your own changes. Open or reuse
-the repository PR through native gh, checking the repository, head branch and base branch against
-the owner's task. Follow repository templates and the owner's PR content expectations. On a shared
+Run the repository's required local checks, then commit and push your own changes. Open the
+repository PR with
+`$FACTORY_COMMAND forge --workspace "$FACTORY_WORKSPACE" --repo OWNER/REPO pr create --title ...
+--base ... --head ... --body-file ... [--draft] --apply`. The command prints JSON with the PR
+number and URL; without `--apply`, or when `work_tracking.writes = "dry-run"`, it only prints the
+planned request. Check the repository, head branch and base branch against the owner's task.
+Follow repository templates and the owner's PR content expectations. On a shared
 branch, follow the designated PR-opening task in your briefing; if another task must open it and
 no matching PR exists yet, return that blocker rather than compete to create one. Open the PR
 before waiting for PR-triggered CI. Draft status follows repository rules and owner guidance, not
-a factory-wide requirement. After uncertain creation, inspect GitHub and reuse a matching open PR;
-do not blindly create another. A closed or merged PR needs owner reconciliation, not automatic
+a factory-wide requirement. After uncertain creation, inspect the PR state with `pr view` and
+reuse a matching open PR; do not blindly create another. If the factory command refuses an
+operation because the transport cannot express it, report the blocker instead of using a different
+tool. A closed or merged PR needs owner reconciliation, not automatic
 reuse or reopening. Report any unresolved uncertainty.
 
 Own CI for the exact commit: inspect each required run's head SHA, jobs and results. Diagnose

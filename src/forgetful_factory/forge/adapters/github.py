@@ -6,6 +6,8 @@ from forgetful_factory.shared.errors import FactoryError
 
 
 class GitHubForge:
+    forge = 'github'
+
     def repository(self, remote: str) -> RepositoryRef:
         match = re.fullmatch(
             r'(?:git@github\.com:|https://github\.com/)([A-Za-z0-9-]+/[A-Za-z0-9_.-]+)',
@@ -19,3 +21,8 @@ class GitHubForge:
     def is_change_request(self, repository: RepositoryRef, url: str) -> bool:
         pattern = rf'https://github\.com/(?ai:{re.escape(repository.reference)})/pull/[1-9][0-9]*'
         return re.fullmatch(pattern, url) is not None
+
+    def explain(self, remote: str) -> str:
+        return '' if re.fullmatch(
+            r'(?:git@github\.com:|https://github\.com/)[A-Za-z0-9-]+/[A-Za-z0-9_.-]+',
+            remote) else f'{remote!r} is not a github.com remote'

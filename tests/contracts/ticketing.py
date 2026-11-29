@@ -141,6 +141,9 @@ class FakeTicketing:
         if re.fullmatch(r'[a-z][a-z0-9-]*', source.reference.casefold()) is None:
             raise FactoryError(f'Invalid tracker team {source.reference!r}.')
 
+    def tracks(self, source: TicketSource) -> bool:
+        return source.provider == 'tracker'
+
     def is_key(self, text: str) -> bool:
         return re.fullmatch(r'[A-Z][A-Z0-9]*-[1-9][0-9]*', text) is not None
 

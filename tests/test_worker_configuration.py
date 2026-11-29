@@ -28,7 +28,7 @@ class WorkerConfigurationTests(InitFixture):
         config = load_configuration(repo)
         self.assertEqual(set(vars(config)), {'watcher_label', 'foreman_agent_file', 'repository',
                                             'forgetful', 'execution_enabled', 'env_file',
-                                            'discord'})
+                                            'discord', 'work_tracking'})
         # Init does not set up a chat room; the person adds [discord] later.
         self.assertEqual((config.env_file, config.discord), (None, None))
         implementation = self.agent(repo, 'implementation')

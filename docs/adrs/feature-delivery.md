@@ -82,7 +82,7 @@ and review retain `auto_approve=false` unless separately authorized. The parent 
 controls; this is agent guidance, not Python enforcement or a native global-setting change.
 
 Workers need worktree edits, access to the original repository's Git metadata and network/tool
-operations for push, CI and GitHub review. Repository-required controls, CI, review and merge gates
+operations for push, CI and forge review. Repository-required controls, CI, review and merge gates
 remain. Conflicts with this policy and unavailable native capabilities must be reported rather than
 overridden. No credential changes or native global configuration edits are authorized by the policy.
 Setup checks do not establish that a worker's effective permissions support the whole workflow.
@@ -92,6 +92,25 @@ edited guidance. Enabling workers requires an explicit `execution_enabled` chang
 suitable child definitions/references, and reconciliation of incompatible guidance. Stop delegated
 work and reload affected parents before new launches. Ordinary init does not activate workers or
 renew a fingerprint. Existing/DinoLand factories have no automatic migration.
+
+## Forge and transport
+
+Delivery goes through the factory command, not a native forge CLI in role guidance:
+
+```text
+$FACTORY_COMMAND forge --workspace "$FACTORY_WORKSPACE" --repo OWNER/REPO ...
+```
+
+The command prints one JSON object and resolves the same `[work_tracking]` forge and transport as
+reading. Writes are dry runs unless `work_tracking.writes = "apply"` is saved and the caller passes
+`--apply`; supplying only one is a refusal, so a misconfigured factory cannot post on its first run.
+The GitHub API and CLI transports implement every delivery operation, including a review pinned to
+a commit and a merge pinned to the expected head. The Forgejo API implements the same set. The
+Forgejo CLI can create and update issues, comments and pull requests, but it cannot reopen an issue,
+read a stable issue or pull-request view, submit or list reviews, or merge with an expected head;
+each refusal names the API transport. A CLI-only Forgejo factory therefore cannot complete review
+and merge. That limit belongs to `forgejo-cli` 0.7.0, not to the factory, and is recorded in the
+[transports plan](../plans/work-tracking-transports.md).
 
 ## From implementation to merge
 
@@ -127,7 +146,7 @@ renew a fingerprint. Existing/DinoLand factories have no automatic migration.
    leaves ownership open and keeps only required completion checks unfinished. It does not complete
    the plan. See the [7A contract](completion-agreement.md#delivery-and-completion).
 
-Independent agent review does not establish a second GitHub identity. If both agents use the same
+Independent agent review does not establish a second forge identity. If both agents use the same
 account, findings can be posted as comments; they do not satisfy a required external approval.
 Review retains its native approval restrictions; branch protections must be respected.
 

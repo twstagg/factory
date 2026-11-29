@@ -86,6 +86,12 @@ class TomlConfigurationStore:
             lines.extend(['', '[discord]', 'channel_id = ' + quote(discord.channel_id),
                           'allowed_users = [' + ', '.join(map(quote, discord.allowed_users)) + ']',
                           'token_variable = ' + quote(discord.token_variable)])
+        work_tracking = configuration.work_tracking
+        if work_tracking.transports or work_tracking.writes != 'dry-run':
+            lines.extend(['', '[work_tracking]'])
+            lines.extend(f'{provider} = {quote(transport)}'
+                         for provider, transport in work_tracking.transports)
+            lines.append('writes = ' + quote(work_tracking.writes))
         self.path.parent.mkdir(exist_ok=True)
         directory = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         temporary = f'.factory-{uuid4().hex}.tmp'

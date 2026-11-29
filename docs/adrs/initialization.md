@@ -170,14 +170,18 @@ For first-time planning-only setup, replace the paths, model selector and projec
 ```bash
 forgetful-factory init --repo /path/to/repo --label factory \
   --foreman-model provider/model --foreman-effort high --share-pi-profile --planning-only \
-  --forgetful-instance local --forgetful-project 12 --install-role-runtime \
-  --grill-me-skill /path/to/grill-me/SKILL.md
+  --forgetful-instance local --forgetful-project 12 --install-missing \
+  --grill-me-skill /path/to/grill-me/SKILL.md --definition-of-done after-merge
 ```
 
 Use the wheel invocation from the README if Factory is not installed on PATH. The model must be
 an exact native catalog selector; project `12` must be visible to the selected Forgetful login.
-`--install-role-runtime` consents to installing the bundled AgentShell extension's Python worker.
-These flags still leave the first-run Definition of Done agreement to confirm.
+`--install-missing` confirms every reviewed install recipe and fails with the tool name when none
+exists; `--install-role-runtime` remains available for only the bundled AgentShell worker.
+`--definition-of-done after-merge` saves the merge-only starting point; deployment presets also
+need `--deployment-environment` and `--deployment-workflow`. These flags need no terminal and read
+no stdin. `init --list-models` prints the exact native selectors and exits; it records the
+Pi-profile consent it used. `--create-forgetful-project NAME` creates a project without prompting.
 
 For an existing server, replace `--forgetful-instance local` with:
 
@@ -202,7 +206,11 @@ Old `[repositories."path"]` tables are rejected before GitHub calls, including m
 For that table format alone, the manual change is `[[repository]]` with the same fields; it does not
 convert older agent settings to normalized JSON. Initialization never migrates existing files. Code
 location and work tracking remain separate. TOML stores Factory settings only: repositories,
-`watcher_label`, `[forgetful]`, `execution_enabled` and `foreman_agent_file`. The root path is
+`watcher_label`, `[forgetful]`, `execution_enabled`, `foreman_agent_file`, optional `[discord]`
+and optional `[work_tracking]`. `[work_tracking]` names each forge's `cli` or `api` transport and
+`writes = "dry-run" | "apply"`; defaults are GitHub `cli`, Forgejo `api` and `dry-run`.
+Forgejo needs `FORGEJO_URL`, and its API transport needs `FORGEJO_TOKEN`. A non-GitHub remote with
+no `FORGEJO_URL` degrades to a reported plain-Git worktree, not a guessed provider. The root path is
 relative to the TOML directory or absolute. Models, efforts, harnesses and skill lists belong in
 each agent's JSON. `forgetful_factory.configuration.load_configuration` is the public validated
 loader. Use `forgetful-factory init --help` for CLI flags. A saved configuration has this shape;

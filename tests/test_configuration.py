@@ -322,3 +322,41 @@ class ChatSettingsTests(unittest.TestCase):
         TomlConfigurationStore(self.workspace).save(config)
         # Assert
         self.assertEqual(load_configuration(self.workspace), config)
+
+
+class WorkTrackingConfigurationTests(unittest.TestCase):
+    def load(self, section=''):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        workspace = Path(temporary.name)
+        (workspace / '.factory').mkdir()
+        (workspace / '.factory/factory.toml').write_text(VALID + section)
+        return workspace, load_configuration(workspace)
+
+    def test_absent_table_keeps_the_defaults(self):
+        _, config = self.load()
+        self.assertEqual(config.work_tracking.transports, ())
+        self.assertEqual(config.work_tracking.writes, 'dry-run')
+
+    def test_explicit_transports_and_write_mode_round_trip(self):
+        workspace, config = self.load(
+            '\n[work_tracking]\ngithub = "api"\nforgejo = "cli"\nwrites = "apply"\n')
+        self.assertEqual(config.work_tracking.transports,
+                         (('forgejo', 'cli'), ('github', 'api')))
+        self.assertEqual(config.work_tracking.writes, 'apply')
+        fresh = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(fresh, ignore_errors=True))
+        (fresh / '.factory').mkdir()
+        from forgetful_factory.factory.adapters.toml_configuration import TomlConfigurationStore
+        TomlConfigurationStore(fresh).save(config)
+        self.assertIn('[work_tracking]', (fresh / '.factory/factory.toml').read_text())
+        self.assertEqual(TomlConfigurationStore(fresh).load().work_tracking,
+                         config.work_tracking)
+
+    def test_invalid_transport_or_write_mode_is_rejected(self):
+        for section in ('\n[work_tracking]\ngithub = "rest"\n',
+                        '\n[work_tracking]\nwrites = "sometimes"\n',
+                        '\n[work_tracking]\ngithub = 4\n'):
+            with self.subTest(section=section):
+                with self.assertRaises(FactoryError):
+                    self.load(section)
